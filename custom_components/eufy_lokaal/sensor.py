@@ -27,7 +27,8 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     c: EufyLokaalCoordinator = hass.data[DOMAIN][entry.entry_id]
-    entiteiten: list[SensorEntity] = [EufyLokaalSensor(c, entry), GezichtenSensor(c, entry), WandelSensor(c, entry)]
+    entiteiten: list[SensorEntity] = [EufyLokaalSensor(c, entry), GezichtenSensor(c, entry), WandelSensor(c, entry),
+                                      LaatstGezienSensor(c, entry)]
     for sn in c.stations:
         entiteiten += [StationLokaalSensor(c, sn), StationP2PSensor(c, sn), StationFirmwareSensor(c, sn),
                        StationIpSensor(c, sn), StationAlarmstandSensor(c, sn), StationMeldingSensor(c, sn),
@@ -350,6 +351,35 @@ class WandelSensor(_Basis):
         o = self.coordinator.wandel_overzicht()
         return {"onderweg": o["onderweg"], "laatste": o["laatste"], "per_persoon_14_dagen": o["per_persoon_14_dagen"],
                 "let_op": "afgeleid uit de camera's: hond met iemand weg, hond terug"}
+
+
+class LaatstGezienSensor(_Basis):
+    """v0.14.0: wie voor het laatst herkend is, met per persoon tijd, camera, beeld en de week."""
+
+    _attr_name = "Laatst gezien"
+    _attr_icon = "mdi:account-clock"
+    # beeld-URL's en een lijst die elke keer verandert: niet naar de database
+    _unrecorded_attributes = frozenset({"personen", "dagen"})
+
+    def __init__(self, c, entry) -> None:
+        super().__init__(c)
+        self._attr_unique_id = f"{entry.entry_id}_laatst_gezien"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)}, name="Eufy Lokaal", manufacturer="Roedie84",
+            model="Eigen integratie",
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        p = self.coordinator.gezien_overzicht()["personen"]
+        return p[0]["naam"] if p else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        o = self.coordinator.gezien_overzicht()
+        p = o["personen"]
+        return {"tijd": p[0]["laatst"] if p else None, "camera": p[0]["camera"] if p else None,
+                "personen": p, "dagen": o["dagen"]}
 
 
 class PersonenSensor(_Basis):

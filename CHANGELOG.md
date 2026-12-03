@@ -1,5 +1,10 @@
 # Changelog — Eufy Lokaal
 
+## v0.14.0 — laatst gezien per persoon, hondmeting bewaard
+
+- Ruud 03-12: nieuwe sensor *Laatst gezien* (Eufy Lokaal). De stand is wie het laatst herkend is; in de attributen staat per persoon de tijd, de camera, het beeld en hoe vaak hij of zij de afgelopen 7 dagen per dag is gezien (`personen`, `dagen`). Het komt uit het bestaande logboek, dus de voorbije dagen staan er meteen in. Beelden van dezelfde persoon binnen 5 minuten tellen als één keer.
+- Hond: de hoogste hondzekerheid (ook onder de drempel van 45 %) wordt nu per moment in het logboek bewaard in plaats van alleen in het geheugen; de meting van v0.13.2 begon na elke herstart opnieuw en leverde daardoor niets op. De verdeling staat in de diagnostiek onder `herkenning.hond_meting`. De herkenning zelf verandert niet.
+
 ## v0.13.3 — beeld in de iPhone-melding laadt weer
 
 - Ruud 24-11: melding "Onbekend persoon gezien, Voordeur 14:49" gaf "Bijlage kan niet worden geladen - 404", terwijl het beeld wel in het logboek stond en HA niet herstart was. De beeld-URL had het token als `?token=`; de iPhone-app laadt een bijlage met een relatieve URL zonder die query. Nu staat het token in het pad: `/api/eufy_lokaal/persoon/<token>/<bestand>`. De oude vorm met `?token=` blijft werken (dashboard, oudere meldingen).

@@ -542,13 +542,15 @@ class EufyLokaalCoordinator(DataUpdateCoordinator[dict]):
         self.herkenning.setdefault(sn, {}).update({"namen": namen, "onbekend": len(onbekend),
                                                    "gezichten": len(g["gezichten"]), "beeldbron": g["bron"]})
         nu = time.time()
+        # v0.14.0: de hoogste hondzekerheid van dit beeld bij het moment bewaren (ook onder de drempel)
+        hond_hoogste = (self.herkenning.get(sn) or {}).get("hond_hoogste")
         moment = {"tijd": int(beeldtijd or nu), "zekerheid": zekerheid, "aantal": len(personen), "bestand": None,
-                  "namen": namen, "hond": bool(honden)}
+                  "namen": namen, "hond": bool(honden), "hond_hoogste": hond_hoogste}
         try:
             beeld = await self.hass.async_add_executor_job(teken_vakken, bron_beeld, vakken, honden)
             moment["bestand"] = await self.hass.async_add_executor_job(
                 opslaan, self._persoonsmap(), sn, moment["tijd"], zekerheid, len(personen), beeld, nu, namen,
-                bool(honden))
+                bool(honden), hond_hoogste)
         except Exception as err:  # noqa: BLE001 - zonder logboekbeeld telt de detectie nog steeds
             beeld = bron_beeld
             _LOGGER.warning("Persoonsbeeld van %s niet bewaard: %s", sn, err)
@@ -610,12 +612,13 @@ class EufyLokaalCoordinator(DataUpdateCoordinator[dict]):
         t["herkend"] = t.get("herkend", 0) + len(namen)
         hond = bool(moment.get("hond") or a["hond"])
         # het logboek bijwerken: namen, hond en het beste beeld uit de opname
-        moment.update(namen=namen, hond=hond)
+        hond_hoogste = max(moment.get("hond_hoogste") or 0.0, a.get("hond_hoogste") or 0.0)
+        moment.update(namen=namen, hond=hond, hond_hoogste=hond_hoogste)
         if a["beeld"]:
             try:
                 nieuw = await self.hass.async_add_executor_job(
                     opslaan, self._persoonsmap(), sn, moment["tijd"], moment["zekerheid"] or 0, moment["aantal"],
-                    a["beeld"], nu, namen, hond)
+                    a["beeld"], nu, namen, hond, hond_hoogste)
                 moment["bestand"] = nieuw
                 self.persoonsbeelden[sn] = {"data": a["beeld"], **moment}
             except Exception as err:  # noqa: BLE001
@@ -777,6 +780,27 @@ class EufyLokaalCoordinator(DataUpdateCoordinator[dict]):
             "per_persoon_14_dagen": per_persoon(w["wandelingen"]),
         }
 
+    def gezien_overzicht(self) -> dict:
+        """v0.14.0: per persoon wanneer en waar voor het laatst gezien, en hoe vaak per dag."""
+        from homeassistant.util import dt as dt_util
+
+        from .gezien import per_persoon
+
+        alle = [{**m, "sn": sn} for sn, lijst in self.personen.items() for m in lijst]
+        o = per_persoon(alle, time.time(), dt_util.get_default_time_zone())
+        for p in o["personen"]:
+            p["laatst"] = dt_util.as_local(dt_util.utc_from_timestamp(p["laatst"])).isoformat()
+            p["camera"] = (self.apparaten.get(p["sn"]) or {}).get("device_name") or p["sn"]
+            p["beeld"] = self.persoon_url(p.pop("bestand"))
+        return o
+
+    def hond_meting(self) -> dict:
+        """v0.14.0: hoe zeker het model van een hond was op de momenten met een persoon."""
+        from .gezien import hond_meting
+        from .herkenning import HOND_DREMPEL
+
+        return hond_meting([m for lijst in self.personen.values() for m in lijst], HOND_DREMPEL)
+
     def gezichten_wachtend(self, aantal: int = 8) -> list[dict]:
         """Onbekende gezichten die op een naam wachten, nieuwste eerst (voor het dashboard)."""
         from homeassistant.util import dt as dt_util
@@ -814,7 +838,8 @@ class EufyLokaalCoordinator(DataUpdateCoordinator[dict]):
                 if not self.kan_herkennen(sn):
                     continue
                 momenten = await self.hass.async_add_executor_job(lijst, map_, sn)
-                self.personen[sn] = [{k: m.get(k) for k in ("tijd", "zekerheid", "aantal", "bestand", "namen", "hond")}
+                self.personen[sn] = [{k: m.get(k) for k in ("tijd", "zekerheid", "aantal", "bestand", "namen", "hond",
+                                                            "hond_hoogste")}
                                      for m in momenten]
                 met_persoon = [m for m in self.personen[sn] if m.get("aantal")]
                 momenten = [m for m in momenten if m.get("aantal")]
@@ -1320,5 +1345,6 @@ class EufyLokaalCoordinator(DataUpdateCoordinator[dict]):
                            "camera's": [sn for sn in self.apparaten if self.herkent(sn)],
                            "ingeleerd": {k: len(v) for k, v in self.bekenden["personen"].items()},
                            "wacht_op_naam": len(self.bekenden["onbekend"]),
+                           "hond_meting": self.hond_meting(),
                            "laatste": self.herkenning},
         }

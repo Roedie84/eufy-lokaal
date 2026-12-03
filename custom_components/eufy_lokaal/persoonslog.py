@@ -65,11 +65,13 @@ def lijst(map_: str | os.PathLike, sn: str | None = None) -> list[dict]:
         return []
     uit = [m for m in (ontleed(n) for n in namen) if m and (sn is None or m["sn"] == _veilig(sn))]
     for m in uit:
-        m["namen"], m["hond"] = [], False
+        m["namen"], m["hond"], m["hond_hoogste"] = [], False, None
         if m["bestand"][:-4] + ".json" in namen:
             try:
                 extra = json.loads((Path(map_) / (m["bestand"][:-4] + ".json")).read_text())
                 m["namen"], m["hond"] = list(extra.get("namen") or []), bool(extra.get("hond"))
+                h = extra.get("hond_hoogste")
+                m["hond_hoogste"] = float(h) if isinstance(h, (int, float)) else None
             except (OSError, ValueError, AttributeError, TypeError):
                 pass
     return sorted(uit, key=lambda m: m["tijd"], reverse=True)
@@ -94,17 +96,22 @@ def opruimen(map_: str | os.PathLike, nu: float) -> int:
 
 
 def opslaan(map_: str | os.PathLike, sn: str, tijd: float, zekerheid: float, aantal: int, jpeg: bytes,
-            nu: float | None = None, namen: list[str] | None = None, hond: bool = False) -> str:
+            nu: float | None = None, namen: list[str] | None = None, hond: bool = False,
+            hond_hoogste: float | None = None) -> str:
     """Beeld wegschrijven (eerst .tmp, dan in één keer vervangen) en opruimen. Geeft de naam.
-    v0.9.0: de herkende namen staan ernaast in <naam>.json."""
+    v0.9.0: de herkende namen staan ernaast in <naam>.json. v0.14.0: ook de hoogste
+    hondzekerheid (ook onder de drempel), zodat die meting een herstart overleeft."""
     Path(map_).mkdir(parents=True, exist_ok=True)
     naam = bestandsnaam(sn, tijd, zekerheid, aantal)
     doel = Path(map_) / naam
     tijdelijk = doel.with_name(naam + ".tmp")
     tijdelijk.write_bytes(jpeg)
     os.replace(tijdelijk, doel)
-    if namen or hond:
-        doel.with_suffix(".json").write_text(json.dumps({"namen": list(namen or []), "hond": bool(hond)}))
+    if namen or hond or hond_hoogste is not None:
+        extra = {"namen": list(namen or []), "hond": bool(hond)}
+        if hond_hoogste is not None:
+            extra["hond_hoogste"] = round(float(hond_hoogste), 3)
+        doel.with_suffix(".json").write_text(json.dumps(extra))
     opruimen(map_, tijd if nu is None else nu)
     return naam
 
